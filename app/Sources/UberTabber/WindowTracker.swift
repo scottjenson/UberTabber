@@ -68,6 +68,16 @@ final class WindowTracker {
         AXUIElementPerformAction(window.element, kAXRaiseAction as CFString)
     }
 
+    /// Presses the window's close button, as a click would (so the app can
+    /// still ask about unsaved changes).
+    func close(_ id: CGWindowID) {
+        guard let window = windows[id] else { return }
+        var button: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window.element, kAXCloseButtonAttribute as CFString, &button) == .success,
+              let button else { return }
+        AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
+    }
+
     private func handle(_ element: AXUIElement, _ notification: String) {
         var pid: pid_t = 0
         AXUIElementGetPid(element, &pid)

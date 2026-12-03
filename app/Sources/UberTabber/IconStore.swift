@@ -1,8 +1,8 @@
 import AppKit
 import CoreImage
 
-/// Downloads and caches tab icons in memory: large site icons (by host, as
-/// reported by the extension) and Chrome's small favicons (by URL), plus an
+/// Downloads and caches tab icons in memory: large site icons (by the tab's
+/// favicon URL, as reported by the extension) and Chrome's small favicons (by URL), plus an
 /// average colour for each small favicon to tint its tile.
 final class IconStore {
     private var large: [String: NSImage] = [:]
@@ -10,9 +10,9 @@ final class IconStore {
     private var tints: [String: NSColor] = [:]
     private var pending: Set<String> = []
 
-    func siteIcon(host: String, url: String) {
-        guard large[host] == nil else { return }
-        download(url) { [weak self] image in self?.large[host] = image }
+    func siteIcon(favicon: String, url: String) {
+        guard large[favicon] == nil else { return }
+        download(url) { [weak self] image in self?.large[favicon] = image }
     }
 
     func prefetchFavicon(_ url: String?) {
@@ -23,7 +23,7 @@ final class IconStore {
         }
     }
 
-    func largeIcon(host: String) -> NSImage? { large[host] }
+    func largeIcon(favicon: String?) -> NSImage? { favicon.flatMap { large[$0] } }
     func favicon(_ url: String?) -> NSImage? { url.flatMap { small[$0] } }
     func tint(_ url: String?) -> NSColor? { url.flatMap { tints[$0] } }
 

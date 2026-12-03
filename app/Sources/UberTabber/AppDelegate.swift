@@ -127,12 +127,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .enter:
             hotKey.dismiss()
             commitSwitcher()
+        case .close:
+            closeSelected()
         case .character(let text):
             revealList()
             hotKey.sticky = true
             model.query += text.lowercased()
             model.selected = SwitcherModel.stripCount  // the best match, first row
         }
+    }
+
+    /// Command-W or Command-Q: close the selected tab or window, or quit a
+    /// windowless app. The switcher stays open with the item gone.
+    private func closeSelected() {
+        let model = switcher.model
+        guard let entry = model.entry(at: model.selected) else { return }
+        switch entry.item {
+        case .tab(let id):
+            guard let tab = history.tabs[id] else { return }
+            server.send(["cmd": "close", "tabId": id, "profile": tab.profile])
+        case .window(_, let id):
+            history.windows.close(id)
+        case .app(let pid):
+            // Finder can't really quit; it would just come back.
+            guard let app = NSRunningApplication(processIdentifier: pid),
+                  app.bundleIdentifier != "com.apple.finder" else { return }
+            app.terminate()
+        }
+        let selected = model.selected
+        model.all.removeAll { $0.item == entry.item }
+        let order = model.selectable
+        guard !order.isEmpty else {
+            hotKey.dismiss()
+            closeSwitcher()
+            return
+        }
+        // Stay in the same slot (the next item slides in), or step back at the end.
+        model.selected = order.contains(selected) ? selected : (order.last { $0 < selected } ?? order[0])
     }
 
     /// Back to browsing: selection returns to the strip.
@@ -211,7 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                          label: tab?.shortTitle ?? "Tab",
                          title: tab.map { $0.title.isEmpty ? $0.url : $0.title } ?? "Tab",
                          subtitle: tab?.host ?? "",
-                         icon: .tab(large: tab.flatMap { icons.largeIcon(host: $0.host) },
+                         icon: .tab(large: icons.largeIcon(favicon: tab?.favIconUrl),
                                     favicon: icons.favicon(tab?.favIconUrl),
                                     tint: icons.tint(tab?.favIconUrl),
                                     badge: tab.flatMap { profiles.badge(for: $0.profile) }),
@@ -268,9 +299,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             profiles.register(profile, email: msg["email"] as? String ?? "")
             history.snapshot(tabs, profile: profile, lastFocusedWindowId: msg["lastFocusedWindowId"] as? Int)
         case "siteIcon":
-            if let origin = msg["origin"] as? String, let host = URL(string: origin)?.host,
-               let url = msg["iconUrl"] as? String {
-                icons.siteIcon(host: host, url: url)
+            if let favicon = msg["favIconUrl"] as? String, let url = msg["iconUrl"] as? String {
+                icons.siteIcon(favicon: favicon, url: url)
             }
         case "tabActivated":
             if let tab = TabInfo(msg["tab"]) { history.tabActivated(tab) }

@@ -8,6 +8,7 @@ import Carbon
 final class HotKey {
     enum Key {
         case tab(reverse: Bool), left, right, up, down, escape, delete, enter
+        case close      // Command-W or Command-Q: close the selected item
         case character(String)
     }
 
@@ -90,6 +91,12 @@ final class HotKey {
                 guard code == kVK_Tab, held, !flags.contains(other), !flags.contains(.maskControl) else { return pass }
                 active = true
                 onShow?(shift)
+                return nil
+            }
+            // Command-W/Q close the selected item. In Command-Tab mode Command
+            // is already down, so once you're typing they're just letters.
+            if (code == kVK_ANSI_W || code == kVK_ANSI_Q), flags.contains(.maskCommand), !(useCommand && sticky) {
+                onKey?(.close)
                 return nil
             }
             if let key = key(for: code, shift: shift) { onKey?(key) }

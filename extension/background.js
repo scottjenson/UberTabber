@@ -63,15 +63,25 @@ async function sendSnapshot() {
     lastFocusedWindowId: win ? win.id : null,
   });
   // The app may have restarted, so report icons again.
-  iconOrigins.clear();
+  iconKeys.clear();
   tabs.forEach(findIcon);
 }
 
 // --- Large site icons ---
 // Chrome's favicon is usually 16-32px. Look for the bigger icons sites publish
 // for phones (apple-touch-icon, web app manifest) and report the largest.
+// Keyed by the tab's favicon, not its origin: Google Maps and Search share
+// www.google.com but have different favicons (and different large icons).
 
-const iconOrigins = new Set();  // origins already reported since the worker started
+const iconKeys = new Set();  // favicons already looked up since the worker started
+
+// Sites that publish no large icon at all, by favicon URL. Hand-made; add more
+// as you notice them.
+const KNOWN_ICONS = {
+  // Google Search: only a 32px favicon, no touch icon or manifest.
+  "https://www.gstatic.com/images/branding/searchlogo/ico/favicon.ico":
+    "https://www.gstatic.com/images/branding/productlogos/googleg/v6/web-512dp/logo_googleg_color_1x_web_512dp.png",
+};
 
 function collectIconLinks() {  // runs inside the page
   const links = [...document.querySelectorAll(
@@ -90,9 +100,10 @@ const isRaster = (icon) => !/svg/.test(icon.type || "") && !/\.svg(\?|$)/.test(i
 
 async function findIcon(tab) {
   if (!/^https?:/.test(tab.url || "")) return;
+  const key = tab.favIconUrl;  // not known yet while loading; onUpdated retries
+  if (!key || iconKeys.has(key)) return;
+  iconKeys.add(key);
   const origin = new URL(tab.url).origin;
-  if (iconOrigins.has(origin)) return;
-  iconOrigins.add(origin);
 
   let candidates = [];
   try {
@@ -113,6 +124,7 @@ async function findIcon(tab) {
   }
 
   let best = candidates.filter(isRaster).sort((a, b) => b.size - a.size)[0];
+  if ((!best || best.size < 64) && KNOWN_ICONS[key]) best = { href: KNOWN_ICONS[key], size: 512 };
   if (!best || best.size < 64) {
     const guess = `${origin}/apple-touch-icon.png`;
     const res = await fetch(guess, { method: "HEAD" }).catch(() => null);
@@ -120,13 +132,14 @@ async function findIcon(tab) {
       best = { href: guess, size: 180 };
     }
   }
-  if (best && best.size >= 64) send({ type: "siteIcon", origin, iconUrl: best.href, size: best.size });
+  if (best && best.size >= 64) send({ type: "siteIcon", favIconUrl: key, origin, iconUrl: best.href, size: best.size });
 }
 
 async function handleCommand(cmd) {
   // Commands go to every profile; act only on our own tabs.
   if (cmd.profile && cmd.profile !== profileId) return;
   if (cmd.cmd === "activate") activate(cmd);
+  if (cmd.cmd === "close") chrome.tabs.remove(cmd.tabId).catch(() => {});
 }
 
 // Switch to a tab. Tabs left alone for a while can be unloaded by Chrome and
@@ -172,7 +185,7 @@ chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
   if (change.title || change.url || change.favIconUrl) {
     send({ type: "tabUpdated", tab: tabInfo(tab) });
   }
-  if (change.status === "complete") findIcon(tab);
+  if (change.status === "complete" || change.favIconUrl) findIcon(tab);
 });
 
 chrome.tabs.onRemoved.addListener((tabId, { windowId }) => {

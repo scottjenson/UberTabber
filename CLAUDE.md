@@ -4,7 +4,7 @@ UberTabber is a **UX experiment, not a product**: one most-recently-used switche
 
 ## Layout
 
-- `extension/`: Chrome extension (MV3, `background.js` only). One copy per Chrome profile; each tags its tabs with a random `profileId` (kept in `chrome.storage`) and reports the profile's email in snapshots. Reports raw tab/window events and each site's large icon to the app over a WebSocket (`ws://127.0.0.1:47821`) and performs `activate` commands. **No history logic here**; the app owns it.
+- `extension/`: Chrome extension (MV3, `background.js` only). One copy per Chrome profile; each tags its tabs with a random `profileId` (kept in `chrome.storage`) and reports the profile's email in snapshots. Reports raw tab/window events and each site's large icon to the app over a WebSocket (`ws://127.0.0.1:47821`) and performs `activate` and `close` commands. **No history logic here**; the app owns it.
 - `app/`: Swift package (tools 5.9, macOS 14+), menu-bar app (`.accessory`, `LSUIElement`).
   - `AppDelegate.swift`: wiring. Switcher key handling, list reveal timer, voice hookup, switching (`switchTo`), extension message handling, menu-bar menu.
   - `History.swift`: the MRU list (`HistoryItem`: `.app(pid)` for windowless apps, `.window(pid, id)`, `.tab(id)`), launch seeding, all event handlers, `allItems()` (history, then never-used windows/apps/tabs).
@@ -44,6 +44,7 @@ There are no tests. The user tests by hand; don't spin up screenshots for simple
 - **List animation**: slides down from behind the strip with a small spring overshoot (`.spring(duration: 0.25, bounce: 0.25)`), no fade or stagger. Other variants were tried and removed; keep only this one.
 - **List order**: recency; never-used items at the bottom.
 - **Typing** works anytime. The strip stays unchanged but dimmed (0.4); results appear only in the list, best first (showing strip items again there is fine). Once you type, releasing the modifier doesn't close; Return/click/Esc does. Esc clears the search, a second Esc closes.
+- **Command-W and Command-Q both close the selected item** (symmetric on purpose): a tab closes, a window closes (AX close button; the app stays running), a windowless app quits (not Finder). The switcher stays open and the next item slides into the slot. In Command-Tab mode they become plain letters once you've typed.
 - **Voice** listens only while the list is open (avoid misfires in meetings). It **highlights, never switches**; release to confirm.
 - **Matching is name-first; recency never beats name quality**. Tiers: exact name 500, name prefix 400, all words in names 300, all words anywhere 200 (filter threshold), then partial. Word-start matching, plural-tolerant, split compounds tried joined. Names: tab `shortTitle` (site name stripped), window title's first part and app name.
 - **Mouse hover selects** (ignores a pointer that hasn't moved since open), and the keyboard continues from the hovered item; click switches.
@@ -53,6 +54,7 @@ There are no tests. The user tests by hand; don't spin up screenshots for simple
 - **Chrome tab IDs change** when Chrome unloads long-unused tabs (Memory Saver). The extension handles `onReplaced` and, if an `activate` ID is stale, falls back to the tab with the same URL and reports `tabReplaced`; truly gone tabs report `activateFailed` and trigger a snapshot. Users leave tabs for days, so this must stay robust.
 - **Multiple profiles share one socket.** A snapshot replaces only its own profile's tabs, and `activate` carries `profile` so other profiles ignore it. Tab IDs are assumed unique across profiles (unverified).
 - **Windowless apps need a reopen event.** Electron apps like Granola hide their window on close; AX frontmost does nothing. `switchTo` uses `NSWorkspace.openApplication` for `.app` items, like a Dock click.
+- **Large icons are keyed by favicon URL, not host.** Maps and Search share `www.google.com`; keyed by host, whichever page was looked up first won and Maps lost its 512px icon. Sites with no large icon at all (Google Search) get one from the hand-made `KNOWN_ICONS` table in `background.js`.
 - **Quit apps can linger** via late notifications; `History.allItems()` prunes items whose process is gone.
 - **Mic indicator**: a long-lived `AVAudioEngine` that has touched the input keeps the mic claimed; create one per listen and release it.
 - **`NSRunningApplication.activate()` is unreliable** from a background app; use AX `kAXFrontmostAttribute`, then `kAXRaiseAction`/`kAXMainAttribute` for a specific window.

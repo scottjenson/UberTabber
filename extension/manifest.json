@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "UberTabber",
-  "version": "0.4.0",
+  "version": "0.7.0",
   "description": "Reports tab focus events to the UberTabber Mac app.",
   "permissions": ["tabs", "alarms", "scripting", "storage", "identity", "identity.email"],
   "host_permissions": ["<all_urls>"],
