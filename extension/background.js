@@ -140,6 +140,20 @@ async function handleCommand(cmd) {
   if (cmd.profile && cmd.profile !== profileId) return;
   if (cmd.cmd === "activate") activate(cmd);
   if (cmd.cmd === "close") chrome.tabs.remove(cmd.tabId).catch(() => {});
+  if (cmd.cmd === "newTab") newTab(cmd);
+}
+
+// A new tab in the window the app names (the most recent tab's), or the last
+// focused one if that window is gone, or a new window if there are none.
+async function newTab({ windowId }) {
+  let win = windowId != null ? await chrome.windows.get(windowId).catch(() => null) : null;
+  if (!win) win = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }).catch(() => null);
+  if (!win) {
+    await chrome.windows.create({ focused: true }).catch(() => {});
+    return;
+  }
+  await chrome.tabs.create({ windowId: win.id }).catch(() => {});
+  await chrome.windows.update(win.id, { focused: true }).catch(() => {});
 }
 
 // Switch to a tab. Tabs left alone for a while can be unloaded by Chrome and

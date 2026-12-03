@@ -74,10 +74,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Switcher
 
     private func showSwitcher(reverse: Bool) {
-        let entries = history.allItems().map(entry)
+        var entries = history.allItems().map(entry)
+        // Chrome's New Tab always takes the strip's last tile (after 7 recent
+        // items), so there's somewhere to go to make a tab you didn't find.
+        let hasNewTab = Self.chromeURL != nil
+        if hasNewTab { entries.insert(entry(for: .newTab), at: min(SwitcherModel.stripCount - 1, entries.count)) }
         guard !entries.isEmpty else { return }
         let stripCount = min(entries.count, SwitcherModel.stripCount)
-        let selected = entries.count < 2 ? 0 : (reverse ? stripCount - 1 : 1)
+        // Backward starts on the last recent item, not on New Tab.
+        let last = max(stripCount - (hasNewTab ? 2 : 1), 0)
+        let selected = entries.count < 2 ? 0 : (reverse ? last : 1)
         switcher.open(entries, selected: selected)
         // The strip appears after 0.15 s; the list follows after a further pause.
         scheduleList(after: 0.15 + Self.listDelay)
@@ -129,6 +135,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             commitSwitcher()
         case .close:
             closeSelected()
+        case .newTab:
+            hotKey.dismiss()
+            closeSwitcher()
+            switchTo(.newTab)
         case .character(let text):
             revealList()
             hotKey.sticky = true
@@ -141,7 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// windowless app. The switcher stays open with the item gone.
     private func closeSelected() {
         let model = switcher.model
-        guard let entry = model.entry(at: model.selected) else { return }
+        guard let entry = model.entry(at: model.selected), entry.item != .newTab else { return }
         switch entry.item {
         case .tab(let id):
             guard let tab = history.tabs[id] else { return }
@@ -153,6 +163,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let app = NSRunningApplication(processIdentifier: pid),
                   app.bundleIdentifier != "com.apple.finder" else { return }
             app.terminate()
+        case .newTab:
+            return
         }
         let selected = model.selected
         model.all.removeAll { $0.item == entry.item }
@@ -248,6 +260,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                     badge: tab.flatMap { profiles.badge(for: $0.profile) }),
                          names: [tab?.shortTitle ?? ""],
                          rest: "\(tab?.title ?? "") \(tab?.host ?? "")")
+        case .newTab:
+            return Entry(item: item, label: "New Tab", title: "New Tab", subtitle: "Google Chrome",
+                         icon: .app(Self.chromeURL.map { NSWorkspace.shared.icon(forFile: $0.path) }),
+                         names: ["New Tab", "Chrome"], rest: "")
         }
     }
 
@@ -272,6 +288,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let chrome = NSRunningApplication.runningApplications(withBundleIdentifier: History.chromeBundleID).first {
                 bringToFront(chrome.processIdentifier)
             }
+        case .newTab:
+            openNewTab()
+        }
+    }
+
+    private static let chromeURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: History.chromeBundleID)
+
+    /// A new tab in the most recent tab's window and profile. With Chrome not
+    /// running (or no tabs known), just open Chrome, which makes a window.
+    private func openNewTab() {
+        let chrome = NSRunningApplication.runningApplications(withBundleIdentifier: History.chromeBundleID).first
+        if let chrome, server.isConnected, let target = history.newTabTarget() {
+            server.send(["cmd": "newTab", "windowId": target.windowId, "profile": target.profile])
+            bringToFront(chrome.processIdentifier)
+        } else if let url = Self.chromeURL {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
         }
     }
 

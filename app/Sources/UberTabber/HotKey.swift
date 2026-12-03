@@ -9,6 +9,7 @@ final class HotKey {
     enum Key {
         case tab(reverse: Bool), left, right, up, down, escape, delete, enter
         case close      // Command-W or Command-Q: close the selected item
+        case newTab     // Command-T: a new Chrome tab
         case character(String)
     }
 
@@ -97,6 +98,10 @@ final class HotKey {
             // is already down, so once you're typing they're just letters.
             if (code == kVK_ANSI_W || code == kVK_ANSI_Q), flags.contains(.maskCommand), !(useCommand && sticky) {
                 onKey?(.close)
+                return nil
+            }
+            if code == kVK_ANSI_T, flags.contains(.maskCommand), !(useCommand && sticky) {
+                onKey?(.newTab)
                 return nil
             }
             // Command-period cancels, like Esc (same Command-Tab caveat).

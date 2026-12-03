@@ -45,6 +45,7 @@ enum HistoryItem: Hashable {
     case app(pid: pid_t)                        // a running app with no windows
     case window(pid: pid_t, id: CGWindowID)
     case tab(id: Int)
+    case newTab                                 // Chrome's fixed "New Tab" tile; never in the history
 }
 
 /// Most-recently-used list of app windows and Chrome tabs. Whatever becomes
@@ -158,6 +159,7 @@ final class History {
             switch $0 {
             case .app(let p), .window(let p, _): return p == pid
             case .tab: return app.bundleIdentifier == Self.chromeBundleID
+            case .newTab: return false
             }
         }
         onChange?()
@@ -246,9 +248,16 @@ final class History {
             switch $0 {
             case .app(let pid): return gone(pid) || Self.isMenuBarApp(pid)
             case .window(let pid, _): return gone(pid)
-            case .tab: return false
+            case .tab, .newTab: return false
             }
         }
+    }
+
+    /// Where a new tab should go: the window and profile of the most recent tab
+    /// (any tab if none has been used yet).
+    func newTabTarget() -> TabInfo? {
+        for case .tab(let id) in items { if let tab = tabs[id] { return tab } }
+        return tabs.values.first { $0.active } ?? tabs.values.first
     }
 
     private func touch(_ item: HistoryItem) {
