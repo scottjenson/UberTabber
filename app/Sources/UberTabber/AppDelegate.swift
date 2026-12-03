@@ -262,8 +262,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 bringToFront(pid)
             }
         case .window(let pid, let id):
-            bringToFront(pid)
-            history.windows.raise(id)
+            bringToFront(pid) { [weak self] in self?.history.windows.raise(id) }
         case .tab(let id):
             guard let tab = history.tabs[id] else { return }
             // The URL lets the extension find the tab if Chrome has given it a new ID.
@@ -277,10 +276,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// NSRunningApplication.activate() is unreliable from a background app on
-    /// macOS 14+, so ask Accessibility to make the app frontmost instead.
-    private func bringToFront(_ pid: pid_t) {
-        NSRunningApplication(processIdentifier: pid)?.unhide()
+    /// macOS 14+, so ask Accessibility to make the app frontmost instead. A
+    /// hidden app un-hides asynchronously and ignores the frontmost request
+    /// meanwhile, so open it like a Dock click, which does both at once.
+    /// `then` runs once the app is forward (to raise a specific window).
+    private func bringToFront(_ pid: pid_t, then: (() -> Void)? = nil) {
+        if let app = NSRunningApplication(processIdentifier: pid), app.isHidden, let url = app.bundleURL {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, _ in
+                DispatchQueue.main.async { then?() }
+            }
+            return
+        }
         AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        then?()
     }
 
     private func handle(_ msg: [String: Any]) {

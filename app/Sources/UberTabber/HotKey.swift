@@ -99,6 +99,11 @@ final class HotKey {
                 onKey?(.close)
                 return nil
             }
+            // Command-period cancels, like Esc (same Command-Tab caveat).
+            if code == kVK_ANSI_Period, flags.contains(.maskCommand), !(useCommand && sticky) {
+                onKey?(.escape)
+                return nil
+            }
             if let key = key(for: code, shift: shift) { onKey?(key) }
             return nil
         case .keyUp:
@@ -111,6 +116,7 @@ final class HotKey {
     private func key(for code: Int64, shift: Bool) -> Key? {
         switch Int(code) {
         case kVK_Tab: return .tab(reverse: shift)
+        case kVK_ANSI_Grave: return .tab(reverse: true)   // like Cmd-` in Apple's switcher
         case kVK_LeftArrow: return .left
         case kVK_RightArrow: return .right
         case kVK_UpArrow: return .up
